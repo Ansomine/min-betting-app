@@ -59,32 +59,35 @@ LIGA_ID = {
     "Landslag (VM / EM / Nations League)": (1, 4, 5)
 }
 def anropa_api(endpoint, params, api_key):
+    doman1 = "v3.football." + "api-sports.io"
+    doman2 = "api-football-v1.p." + "rapidapi.com"
     alternativ = [
-        (f"https://api-sports.io{endpoint}", {"x-apisports-key": api_key}),
-        (f"https://rapidapi.com{endpoint}", {
+        (f"https://{doman1}/{endpoint}", {"x-apisports-key": api_key}),
+        (f"https://{doman2}/v3/{endpoint}", {
             "x-rapidapi-key": api_key,
-            "x-rapidapi-host": "https://rapidapi.com"
+            "x-rapidapi-host": doman2
         })
     ]
-
+    senaste_fel = ""
     for url, headers in alternativ:
         try:
             r = requests.get(url, headers=headers, params=params, timeout=10)
-            if r.status_code == 200:
-                data = r.json()
-                if not data.get("errors"):
-                    return data
-        except Exception:
+            data = r.json()
+            if r.status_code == 200 and not data.get("errors"):
+                return data
+            senaste_fel = str(data.get("errors") or data.get("message") or r.status_code)
+        except Exception as e:
+            senaste_fel = str(e)
             continue
+    if senaste_fel:
+        st.warning(f"API-info: {senaste_fel}")
     return None
 
 @st.cache_data(ttl=1800)
 def hamta_kommande_matcher(api_key, liga_ids):
-    idag = datetime.now().strftime("%Y-%m-%d")
-    om_7_dagar = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
     matcher = {}
     for lid in liga_ids:
-        res = anropa_api("fixtures", {"league": lid, "season": 2026, "from": idag, "to": om_7_dagar, "timezone": "Europe/Stockholm"}, api_key)
+        res = anropa_api("fixtures", {"league": lid, "next": 15, "timezone": "Europe/Stockholm"}, api_key)
         if res and res.get("response"):
             for m in res["response"]:
                 dt_str = m["fixture"]["date"]
