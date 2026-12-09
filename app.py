@@ -58,8 +58,7 @@ LIGA_ID = {
     "Serie A": (135,),
     "Landslag (VM / EM / Nations League)": (1, 4, 5)
 }
-
-  def anropa_api(endpoint, params, api_key):
+def anropa_api(endpoint, params, api_key):
     alternativ = [
         (f"https://api-sports.io{endpoint}", {"x-apisports-key": api_key}),
         (f"https://rapidapi.com{endpoint}", {
