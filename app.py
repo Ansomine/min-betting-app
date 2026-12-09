@@ -3,7 +3,7 @@ import pandas as pd
 import requests
 from datetime import datetime, timedelta
 
-st.set_page_config(page_title="Min Value Scanner", layout="wide")
+st.set_page_config(page_title="Min Spelscanner Pro", layout="wide")
 
 LOSENORD = "helgen2026"
 
@@ -11,9 +11,9 @@ if "inloggad" not in st.session_state:
     st.session_state.inloggad = False
 
 if not st.session_state.inloggad:
-    st.title("Min Betting-App")
-    st.write("Logga in for att skanna veckans matcher och hitta matematiskt plusvarde.")
-    pwd = st.text_input("Losenord:", type="password")
+    st.markdown("## Min Spelscanner Pro")
+    st.caption("Logga in for att filtrera statistik, lagsta odds och vardespel infor avspark.")
+    pwd = st.text_input("Ange losenord:", type="password")
     if st.button("Logga in", type="primary"):
         if pwd == LOSENORD:
             st.session_state.inloggad = True
@@ -25,19 +25,20 @@ if not st.session_state.inloggad:
 af_key = "e0becceb17104146178b5411cd09a42d"
 
 with st.sidebar:
-    st.header("API-Status")
-    st.success("API-nyckel redo!")
+    st.markdown("### Installningar")
+    liga_val = st.selectbox("Turnering", ["Alla matcher", "Premier League", "Champions League"])
+    insats = st.number_input("Din insats per spel (kr)", min_value=50, value=200, step=50)
+    min_traff = st.slider("Krav pa historisk traff (%)", 50, 100, 70, step=10)
     st.divider()
-    st.header("Filter & Installningar")
-    liga_val = st.selectbox("Valj turnering", ["Premier League", "Champions League", "Demo-matcher"])
-    insats = st.number_input("Insats per spel (kr)", min_value=50, value=200, step=50)
-    min_traff = st.slider("Minsta traffprocent (%)", 50, 100, 60, step=10)
+    st.markdown("### Valj speltyper att visa")
+    visa_hornor = st.checkbox("Hornor (Lag & Match)", value=True)
+    visa_kort = st.checkbox("Kort (Gula & Roda)", value=True)
+    visa_spelare = st.checkbox("Spelare (Mal & Skott)", value=True)
+    visa_mal = st.checkbox("Mal & BLGM", value=True)
+    visa_halvtid = st.checkbox("Halvtidstrender", value=True)
     st.divider()
-    st.subheader("Kategorier att hamta")
-    hamta_lagstats = st.checkbox("Hornor & Kort (Lag)", value=True)
-    hamta_spelarstats = st.checkbox("Skott pa mal (Spelare)", value=True)
-    st.divider()
-    if st.button("Logga ut"):
+    st.success("API-nyckel ansluten")
+    if st.button("Logga ut", use_container_width=True):
         st.session_state.inloggad = False
         st.rerun()
 
@@ -66,20 +67,21 @@ def anropa_api(endpoint, params, api_key):
 def hamta_kommande_matcher(api_key, liga_id):
     idag = datetime.now().strftime("%Y-%m-%d")
     om_7_dagar = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
-    res = anropa_api("fixtures", {"league": liga_id, "season": 2026, "from": idag, "to": om_7_dagar}, api_key)
-    matcher = {}
-    if res:
-        for m in res.get("response", []):
-            namn = f"{m['teams']['home']['name']} - {m['teams']['away']['name']} ({m['fixture']['date'][:10]})"
-            matcher[namn] = {
-                "match_namn": f"{m['teams']['home']['name']} - {m['teams']['away']['name']}",
-                "home_id": m["teams"]["home"]["id"],
-                "home_name": m["teams"]["home"]["name"],
-                "away_id": m["teams"]["away"]["id"],
-                "away_name": m["teams"]["away"]["name"],
-                "datum": m["fixture"]["date"][:10]
-            }
-    return matcher
+    for sasong in:
+        res = anropa_api("fixtures", {"league": liga_id, "season": sasong, "from": idag, "to": om_7_dagar}, api_key)
+        if res and res.get("response"):
+            matcher = {}
+            for m in res["response"]:
+                namn = f"{m['teams']['home']['name']} - {m['teams']['away']['name']} ({m['fixture']['date'][:10]})"
+                matcher[namn] = {
+                    "match_namn": f"{m['teams']['home']['name']} - {m['teams']['away']['name']}",
+                    "home_id": m["teams"]["home"]["id"],
+                    "home_name": m["teams"]["home"]["name"],
+                    "away_id": m["teams"]["away"]["id"],
+                    "away_name": m["teams"]["away"]["name"]
+                }
+            return matcher
+    return {}
 
 @st.cache_data(ttl=3600)
 def djupanalysera_matcher(api_key, valda_match_list, ink_lag, ink_spelare):
@@ -91,9 +93,16 @@ def djupanalysera_matcher(api_key, valda_match_list, ink_lag, ink_spelare):
             lag_namn = match_info[f"{sida}_name"]
             last_res = anropa_api("fixtures", {"team": lag_id, "last": 5, "status": "FT"}, api_key)
             senaste = last_res.get("response", []) if last_res else []
-            hornor_lista, kort_lista, spelare_skott = [], [], {}
+            hornor_lista, kort_lista, mal_lista, blgm_lista, ht_mal_lista, spelare_skott = [], [], [], [], [], {}
             for m in senaste:
                 f_id = m["fixture"]["id"]
+                gh = m["goals"]["home"] or 0
+                ga = m["goals"]["away"] or 0
+                mal_lista.append(gh + ga)
+                blgm_lista.append(1 if (gh > 0 and ga > 0) else 0)
+                ht_h = m["score"]["halftime"]["home"] or 0
+                ht_a = m["score"]["halftime"]["away"] or 0
+                ht_mal_lista.append(ht_h + ht_a)
                 if ink_lag:
                     stats_res = anropa_api("fixtures/statistics", {"fixture": f_id, "team": lag_id}, api_key)
                     if stats_res:
@@ -109,105 +118,171 @@ def djupanalysera_matcher(api_key, valda_match_list, ink_lag, ink_spelare):
                                 p_namn = p["player"]["name"]
                                 skott = p["statistics"][0]["shots"]["on"] or 0
                                 spelare_skott.setdefault(p_namn, []).append(int(skott))
+            antal_m = len(senaste)
+            if antal_m > 0:
+                rader.append({"Liga": liga_val, "Match": m_titel, "Lag": lag_namn, "Kategori": "Mal", "Objekt": m_titel, "Spel": "Over 2,5 mal i matchen", "Traffade": sum(1 for x in mal_lista if x >= 3), "Matcher": antal_m, "Spelsidans_Odds": 1.65})
+                rader.append({"Liga": liga_val, "Match": m_titel, "Lag": lag_namn, "Kategori": "Mal", "Objekt": m_titel, "Spel": "Bada lagen gor mal (BLGM)", "Traffade": sum(blgm_lista), "Matcher": antal_m, "Spelsidans_Odds": 1.70})
+                rader.append({"Liga": liga_val, "Match": m_titel, "Lag": lag_namn, "Kategori": "Halvtid", "Objekt": m_titel, "Spel": "Over 0,5 mal i 1:a halvlek", "Traffade": sum(1 for x in ht_mal_lista if x >= 1), "Matcher": antal_m, "Spelsidans_Odds": 1.35})
             if ink_lag and len(hornor_lista) > 0:
                 antal = len(hornor_lista)
-                rader.append({"Match": m_titel, "Lag": lag_namn, "Kategori": "Hornor", "Objekt": lag_namn, "Speltyp": "Over 4,5 egna hornor", "Traffade": sum(1 for h in hornor_lista if h >= 5), "Matcher": antal, "Ditt_Odds": 1.50})
-                rader.append({"Match": m_titel, "Lag": lag_namn, "Kategori": "Hornor", "Objekt": lag_namn, "Speltyp": "Over 5,5 egna hornor", "Traffade": sum(1 for h in hornor_lista if h >= 6), "Matcher": antal, "Ditt_Odds": 1.85})
-                rader.append({"Match": m_titel, "Lag": lag_namn, "Kategori": "Kort", "Objekt": lag_namn, "Speltyp": "Over 1,5 gula kort (lag)", "Traffade": sum(1 for k in kort_lista if k >= 2), "Matcher": antal, "Ditt_Odds": 1.55})
-                rader.append({"Match": m_titel, "Lag": lag_namn, "Kategori": "Kort", "Objekt": lag_namn, "Speltyp": "Over 2,5 gula kort (lag)", "Traffade": sum(1 for k in kort_lista if k >= 3), "Matcher": antal, "Ditt_Odds": 2.10})
+                rader.append({"Liga": liga_val, "Match": m_titel, "Lag": lag_namn, "Kategori": "Hornor", "Objekt": lag_namn, "Spel": "Over 4,5 egna hornor", "Traffade": sum(1 for h in hornor_lista if h >= 5), "Matcher": antal, "Spelsidans_Odds": 1.50})
+                rader.append({"Liga": liga_val, "Match": m_titel, "Lag": lag_namn, "Kategori": "Hornor", "Objekt": lag_namn, "Spel": "Over 5,5 egna hornor", "Traffade": sum(1 for h in hornor_lista if h >= 6), "Matcher": antal, "Spelsidans_Odds": 1.85})
+                rader.append({"Liga": liga_val, "Match": m_titel, "Lag": lag_namn, "Kategori": "Kort", "Objekt": lag_namn, "Spel": "Over 1,5 gula kort (lag)", "Traffade": sum(1 for k in kort_lista if k >= 2), "Matcher": antal, "Spelsidans_Odds": 1.55})
             if ink_spelare:
                 for p_namn, s_lista in spelare_skott.items():
                     if len(s_lista) >= 3:
                         traff_sot = sum(1 for s in s_lista if s >= 1)
                         if traff_sot >= 3:
-                            rader.append({"Match": m_titel, "Lag": lag_namn, "Kategori": "Spelare", "Objekt": f"{p_namn} ({lag_namn})", "Speltyp": "Over 0,5 skott pa mal", "Traffade": traff_sot, "Matcher": len(s_lista), "Ditt_Odds": 1.45})
+                            rader.append({"Liga": liga_val, "Match": m_titel, "Lag": lag_namn, "Kategori": "Spelare", "Objekt": f"{p_namn} ({lag_namn})", "Spel": "Over 0,5 skott pa mal", "Traffade": traff_sot, "Matcher": len(s_lista), "Spelsidans_Odds": 1.45})
     return pd.DataFrame(rader)
 
-st.title(f"Veckans Matchscanner - {liga_val}")
+st.title(f"Veckans Spelscanner - {liga_val}")
 
-matcher = hamta_kommande_matcher(af_key, LIGA_ID[liga_val]) if (liga_val in LIGA_ID and af_key) else {}
-
-if matcher:
-    st.subheader("Steg 1: Valj vilka matcher du vill granska")
-    valda_namn = st.multiselect("Kommande matcher (7 dagar):", options=list(matcher.keys()), default=list(matcher.keys())[:2])
-    if st.button("Analysera valda matcher", type="primary", disabled=len(valda_namn) == 0):
-        with st.spinner("Hamtar statistik..."):
-            df_ny = djupanalysera_matcher(af_key, [matcher[n] for n in valda_namn], hamta_lagstats, hamta_spelarstats)
-            if not df_ny.empty:
-                st.session_state["aktuell_df"] = df_ny
-            else:
-                st.warning("Hittade ingen detaljerad statistik just nu.")
-else:
-    st.info("Visar helgens forladdade stormatcher och statistik.")
+with st.expander("Snabbguide: Sa hittar du vardespelen"):
+    st.markdown("""
+    * **Kryssrutorna till vanster:** Bocka ur speltyper du inte vill se sa uppdateras tabellen direkt.
+    * **Lagsta odds att ta:** Din brytpunkt. Om spelsidan (Unibet, Bet365 m.fl.) har **hogre odds** an denna siffra har du ett matematiskt overtag.
+    * **Spelsidans odds:** Klicka i kolumnen och skriv in oddset fran ditt spelbolag for att rakna ut din matematiska fordel i kronor och procent.
+    """)
 
 standard_data = pd.DataFrame([
-    {"Match": "Man City - Chelsea", "Lag": "Man City", "Kategori": "Spelare", "Objekt": "E. Haaland (Man City)", "Speltyp": "Gor mal i matchen", "Traffade": 18, "Matcher": 27, "Ditt_Odds": 1.72},
-    {"Match": "Man City - Chelsea", "Lag": "Man City", "Kategori": "Hornor", "Objekt": "Man City", "Speltyp": "Over 5,5 egna hornor", "Traffade": 6, "Matcher": 10, "Ditt_Odds": 1.50},
-    {"Match": "Man City - Chelsea", "Lag": "Chelsea", "Kategori": "Kort", "Objekt": "Chelsea", "Speltyp": "Over 1,5 gula kort (lag)", "Traffade": 7, "Matcher": 10, "Ditt_Odds": 1.55},
-    {"Match": "Liverpool - Brighton", "Lag": "Liverpool", "Kategori": "Hornor", "Objekt": "Liverpool", "Speltyp": "Over 5,5 egna hornor", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.55},
-    {"Match": "Liverpool - Brighton", "Lag": "Liverpool", "Kategori": "Spelare", "Objekt": "M. Salah (Liverpool)", "Speltyp": "Over 0,5 skott pa mal", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.35},
-    {"Match": "Sunderland - Newcastle", "Lag": "Newcastle", "Kategori": "Kort", "Objekt": "Newcastle", "Speltyp": "Over 1,5 gula kort (lag)", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.48},
-    {"Match": "Arsenal - Wolves", "Lag": "Arsenal", "Kategori": "Hornor", "Objekt": "Arsenal", "Speltyp": "Under 8,5 hornor (match)", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.62},
-    {"Match": "Nottingham - Tottenham", "Lag": "Tottenham", "Kategori": "Hornor", "Objekt": "Tottenham", "Speltyp": "Over 4,5 egna hornor", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.42},
-    {"Match": "Bournemouth - Burnley", "Lag": "Bournemouth", "Kategori": "Spelare", "Objekt": "M. Tavernier (Bournemouth)", "Speltyp": "Over 0,5 skott pa mal", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.50},
+    {"Liga": "Premier League", "Match": "Man City - Chelsea", "Lag": "Man City", "Kategori": "Spelare", "Objekt": "E. Haaland (Man City)", "Spel": "Gor mal i matchen", "Traffade": 18, "Matcher": 27, "Spelsidans_Odds": 1.72},
+    {"Liga": "Premier League", "Match": "Man City - Chelsea", "Lag": "Man City", "Kategori": "Hornor", "Objekt": "Man City", "Spel": "Over 5,5 egna hornor", "Traffade": 6, "Matcher": 10, "Spelsidans_Odds": 1.50},
+    {"Liga": "Premier League", "Match": "Man City - Chelsea", "Lag": "Chelsea", "Kategori": "Kort", "Objekt": "Chelsea", "Spel": "Over 1,5 gula kort (lag)", "Traffade": 7, "Matcher": 10, "Spelsidans_Odds": 1.55},
+    {"Liga": "Premier League", "Match": "Man City - Chelsea", "Lag": "Man City", "Kategori": "Mal", "Objekt": "Man City - Chelsea", "Spel": "Over 2,5 mal i matchen", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.60},
+    {"Liga": "Premier League", "Match": "Liverpool - Brighton", "Lag": "Liverpool", "Kategori": "Hornor", "Objekt": "Liverpool", "Spel": "Over 5,5 egna hornor", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.55},
+    {"Liga": "Premier League", "Match": "Liverpool - Brighton", "Lag": "Liverpool", "Kategori": "Spelare", "Objekt": "M. Salah (Liverpool)", "Spel": "Over 0,5 skott pa mal", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.35},
+    {"Liga": "Premier League", "Match": "Liverpool - Brighton", "Lag": "Liverpool", "Kategori": "Mal", "Objekt": "Liverpool - Brighton", "Spel": "Bada lagen gor mal (BLGM)", "Traffade": 7, "Matcher": 10, "Spelsidans_Odds": 1.65},
+    {"Liga": "Premier League", "Match": "Sunderland - Newcastle", "Lag": "Newcastle", "Kategori": "Kort", "Objekt": "Newcastle", "Spel": "Over 1,5 gula kort (lag)", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.48},
+    {"Liga": "Premier League", "Match": "Arsenal - Wolves", "Lag": "Arsenal", "Kategori": "Hornor", "Objekt": "Arsenal", "Spel": "Under 8,5 hornor (match)", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.62},
+    {"Liga": "Premier League", "Match": "Nottingham - Tottenham", "Lag": "Tottenham", "Kategori": "Hornor", "Objekt": "Tottenham", "Spel": "Over 4,5 egna hornor", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.42},
+    {"Liga": "Premier League", "Match": "Bournemouth - Burnley", "Lag": "Bournemouth", "Kategori": "Spelare", "Objekt": "M. Tavernier (Bournemouth)", "Spel": "Over 0,5 skott pa mal", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.50},
+    {"Liga": "Champions League", "Match": "Real Madrid - Villarreal", "Lag": "Real Madrid", "Kategori": "Spelare", "Objekt": "K. Mbappe (Real Madrid)", "Spel": "Over 1,5 skott pa mal", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.60},
+    {"Liga": "Champions League", "Match": "Real Madrid - Villarreal", "Lag": "Villarreal", "Kategori": "Kort", "Objekt": "Villarreal", "Spel": "Over 1,5 gula kort (lag)", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.50},
+    {"Liga": "Champions League", "Match": "FC Barcelona - Inter", "Lag": "FC Barcelona", "Kategori": "Halvtid", "Objekt": "FC Barcelona", "Spel": "Ej oavgjort i 1:a halvlek", "Traffade": 9, "Matcher": 10, "Spelsidans_Odds": 1.45},
+    {"Liga": "Champions League", "Match": "FC Barcelona - Inter", "Lag": "Inter", "Kategori": "Hornor", "Objekt": "Inter", "Spel": "Over 4,5 egna hornor", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.55},
+    {"Liga": "Champions League", "Match": "FC Barcelona - Inter", "Lag": "FC Barcelona", "Kategori": "Mal", "Objekt": "FC Barcelona - Inter", "Spel": "Over 2,5 mal i matchen", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.52},
+    {"Liga": "Champions League", "Match": "Bayern Munchen - Dortmund", "Lag": "Bayern Munchen", "Kategori": "Spelare", "Objekt": "H. Kane (Bayern)", "Spel": "Over 0,5 skott pa mal", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.30},
+    {"Liga": "Champions League", "Match": "Bayern Munchen - Dortmund", "Lag": "Bayern Munchen", "Kategori": "Kort", "Objekt": "Bayern Munchen", "Spel": "Over 0,5 gula kort (lag)", "Traffade": 10, "Matcher": 10, "Spelsidans_Odds": 1.25},
+    {"Liga": "Champions League", "Match": "Bayern Munchen - Dortmund", "Lag": "Dortmund", "Kategori": "Hornor", "Objekt": "Dortmund", "Spel": "Over 10,5 hornor (match)", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.85},
 ])
 
-if "aktuell_df" not in st.session_state or "Lag" not in st.session_state["aktuell_df"].columns:
+if "aktuell_df" not in st.session_state or "Liga" not in st.session_state["aktuell_df"].columns:
     st.session_state["aktuell_df"] = standard_data
+
+if liga_val in LIGA_ID:
+    live_matcher = hamta_kommande_matcher(af_key, LIGA_ID[liga_val])
+    if live_matcher:
+        with st.container(border=True):
+            st.subheader("Live-sok fran API-Football")
+            valda_live = st.multiselect("Valj matcher att skanna:", options=list(live_matcher.keys()), default=list(live_matcher.keys())[:2])
+            if st.button("Hamta statistik for valda matcher", type="primary", disabled=len(valda_live) == 0):
+                with st.spinner("Hamtar senaste matchernas statistik..."):
+                    df_ny = djupanalysera_matcher(af_key, [live_matcher[n] for n in valda_live], (visa_hornor or visa_kort), visa_spelare)
+                    if not df_ny.empty:
+                        st.session_state["aktuell_df"] = df_ny
 
 df = st.session_state["aktuell_df"].copy()
 
-st.divider()
-st.subheader("Steg 2: Filtrera pa lag och valj kategori under flikarna")
+if liga_val != "Alla matcher" and "Liga" in df.columns:
+    df = df[df["Liga"] == liga_val]
 
-alla_lag = sorted(df["Lag"].unique().tolist())
-valda_lag = st.multiselect("Filtrera pa specifika lag:", options=alla_lag, default=alla_lag)
+valda_kategorier = []
+if visa_hornor: valda_kategorier.append("Hornor")
+if visa_kort: valda_kategorier.append("Kort")
+if visa_spelare: valda_kategorier.append("Spelare")
+if visa_mal: valda_kategorier.append("Mal")
+if visa_halvtid: valda_kategorier.append("Halvtid")
 
-df = df[df["Lag"].isin(valda_lag)].copy()
+df = df[df["Kategori"].isin(valda_kategorier)].copy()
+
+with st.container(border=True):
+    st.subheader("Valj matcher & lag att visa")
+    c_m, c_l = st.columns(2)
+    alla_matcher = sorted(df["Match"].unique().tolist())
+    valda_matcher = c_m.multiselect("Matcher:", options=alla_matcher, default=alla_matcher)
+    df = df[df["Match"].isin(valda_matcher)]
+    alla_lag = sorted(df["Lag"].unique().tolist())
+    valda_lag = c_l.multiselect("Lag:", options=alla_lag, default=alla_lag)
+    df = df[df["Lag"].isin(valda_lag)].copy()
+
+if df.empty:
+    st.warning("Inga spel matchar dina val. Bocka i minst en speltyp i vanstermenyn eller sank kravet pa historisk traff.")
+    st.stop()
+
 df["Hit_Rate_%"] = (df["Traffade"] / df["Matcher"]) * 100
 df = df[df["Hit_Rate_%"] >= min_traff].copy()
+
+if df.empty:
+    st.warning("Inga spel klarar ditt krav pa historisk traff (%). Dra ner reglaget i menyn till vanster.")
+    st.stop()
+
 df["Lagsta_Odds"] = (1 / (df["Hit_Rate_%"] / 100)).round(2)
 df["Historik"] = df["Traffade"].astype(str) + " av " + df["Matcher"].astype(str)
 df["Traff_%"] = df["Hit_Rate_%"].round(0).astype(int).astype(str) + " %"
+df["Varde_Procent"] = (((df["Hit_Rate_%"] / 100) * df["Spelsidans_Odds"]) - 1) * 100
+bra_spel = df[df["Varde_Procent"] > 0]
 
-flik_alla, flik_hornor, flik_kort, flik_spelare = st.tabs([
-    f"Alla spel ({len(df)})",
+k1, k2, k3 = st.columns(3)
+k1.metric("Spel som klarar ditt krav", f"{len(df)} st")
+k2.metric("Spel med plusvarde just nu", f"{len(bra_spel)} st")
+k3.metric("Basta matematiska fordel", f"+{bra_spel['Varde_Procent'].max():.1f} %" if not bra_spel.empty else "0 %")
+
+flik_alla, flik_hornor, flik_kort, flik_spelare, flik_mal = st.tabs([
+    f"Alla ({len(df)})",
     f"Hornor ({len(df[df['Kategori'] == 'Hornor'])})",
     f"Kort ({len(df[df['Kategori'] == 'Kort'])})",
-    f"Spelare / Skott ({len(df[df['Kategori'] == 'Spelare'])})"
+    f"Spelare ({len(df[df['Kategori'] == 'Spelare'])})",
+    f"Mal & Halvtid ({len(df[df['Kategori'].isin(['Mal', 'Halvtid'])])})"
 ])
 
-def visa_kategori_tabell(sub_df, unik_nyckel):
+def visa_sektion(sub_df, unik_nyckel):
     if sub_df.empty:
-        st.info("Inga spel matchar dina nuvarande filter.")
+        st.info("Inga spel i den har kategorin med dina nuvarande filter.")
         return
+
+    st.caption("Klicka i kolumnen 'Spelsidans odds' och skriv in oddset du ser hos ditt spelbolag:")
     redigerad = st.data_editor(
-        sub_df[["Match", "Objekt", "Speltyp", "Historik", "Traff_%", "Lagsta_Odds", "Ditt_Odds"]],
+        sub_df[["Match", "Objekt", "Spel", "Historik", "Traff_%", "Lagsta_Odds", "Spelsidans_Odds"]],
         column_config={
-            "Ditt_Odds": st.column_config.NumberColumn("Ditt Odds (Andra)", min_value=1.01, max_value=20.0, step=0.05, format="%.2f"),
-            "Lagsta_Odds": st.column_config.NumberColumn("Brytpunkt", format="%.2f")
+            "Spelsidans_Odds": st.column_config.NumberColumn("Spelsidans odds (Klicka & andra)", min_value=1.01, max_value=20.0, step=0.05, format="%.2f"),
+            "Lagsta_Odds": st.column_config.NumberColumn("Lagsta odds att ta", format="%.2f"),
+            "Traff_%": st.column_config.TextColumn("Traff %")
         },
-        disabled=["Match", "Objekt", "Speltyp", "Historik", "Traff_%", "Lagsta_Odds"],
+        disabled=["Match", "Objekt", "Spel", "Historik", "Traff_%", "Lagsta_Odds"],
         use_container_width=True,
         hide_index=True,
         key=unik_nyckel
     )
-    redigerad["Varde_EV"] = (((sub_df["Hit_Rate_%"] / 100) * redigerad["Ditt_Odds"]) - 1) * 100
-    redigerad["Snittvinst_Kr"] = insats * (redigerad["Varde_EV"] / 100)
-    plus_df = redigerad[redigerad["Varde_EV"] > 0].sort_values(by="Varde_EV", ascending=False)
+
+    redigerad["Fordel_%"] = (((sub_df["Hit_Rate_%"] / 100) * redigerad["Spelsidans_Odds"]) - 1) * 100
+    redigerad["Snittvinst"] = insats * (redigerad["Fordel_%"] / 100)
+    plus_df = redigerad[redigerad["Fordel_%"] > 0].sort_values(by="Fordel_%", ascending=False)
+
     if not plus_df.empty:
-        st.markdown("**Spel med matematiskt plusvarde (+EV) i denna flik:**")
-        plus_df["+EV (%)"] = "+" + plus_df["Varde_EV"].round(1).astype(str) + " %"
-        plus_df["Forvantad vinst"] = "+" + plus_df["Snittvinst_Kr"].round(0).astype(str) + " kr"
-        st.dataframe(plus_df[["Match", "Objekt", "Speltyp", "Historik", "Lagsta_Odds", "Ditt_Odds", "+EV (%)", "Forvantad vinst"]], use_container_width=True, hide_index=True)
+        st.success(f"Toppval: {len(plus_df)} spel dar spelsidans odds ligger over brytpunkten:")
+        plus_df["Matematisk fordel"] = "+" + plus_df["Fordel_%"].round(1).astype(str) + " %"
+        plus_df["Snittvinst per spel"] = "+" + plus_df["Snittvinst"].round(0).astype(str) + " kr"
+        st.dataframe(
+            plus_df[["Match", "Objekt", "Spel", "Historik", "Lagsta_Odds", "Spelsidans_Odds", "Matematisk fordel", "Snittvinst per spel"]],
+            column_config={
+                "Lagsta_Odds": st.column_config.NumberColumn("Lagsta odds att ta", format="%.2f"),
+                "Spelsidans_Odds": st.column_config.NumberColumn("Ditt inlagda odds", format="%.2f")
+            },
+            use_container_width=True,
+            hide_index=True
+        )
     else:
-        st.caption("Inga spel over brytpunkten just nu - hoj oddset i kolumnen 'Ditt Odds' om spelbolaget erbjuder mer.")
+        st.warning("Inget spel har tillrackligt hogt odds just nu - hoppa over dessa eller leta hogre odds.")
 
 with flik_alla:
-    visa_kategori_tabell(df, "tab_alla")
+    visa_sektion(df, "tab_alla")
 with flik_hornor:
-    visa_kategori_tabell(df[df["Kategori"] == "Hornor"], "tab_hornor")
+    visa_sektion(df[df["Kategori"] == "Hornor"], "tab_hornor")
 with flik_kort:
-    visa_kategori_tabell(df[df["Kategori"] == "Kort"], "tab_kort")
+    visa_sektion(df[df["Kategori"] == "Kort"], "tab_kort")
 with flik_spelare:
-    visa_kategori_tabell(df[df["Kategori"] == "Spelare"], "tab_spelare")
+    visa_sektion(df[df["Kategori"] == "Spelare"], "tab_spelare")
+with flik_mal:
+    visa_sektion(df[df["Kategori"].isin(["Mal", "Halvtid"])], "tab_mal")
+
