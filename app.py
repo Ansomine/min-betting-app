@@ -52,13 +52,14 @@ with st.sidebar:
         st.rerun()
 
 LIGA_ID = {
-    "Premier League":,
-    "Champions League":,
-    "La Liga":,
-    "Serie A":,
-    "Landslag (VM / EM / Nations League)": [1, 4, 5]
+    "Premier League": (39,),
+    "Champions League": (2,),
+    "La Liga": (140,),
+    "Serie A": (135,),
+    "Landslag (VM / EM / Nations League)": (1, 4, 5)
 }
-def anropa_api(endpoint, params, api_key):
+
+  def anropa_api(endpoint, params, api_key):
     alternativ = [
         (f"https://api-sports.io{endpoint}", {"x-apisports-key": api_key}),
         (f"https://rapidapi.com{endpoint}", {
@@ -66,6 +67,7 @@ def anropa_api(endpoint, params, api_key):
             "x-rapidapi-host": "https://rapidapi.com"
         })
     ]
+
     for url, headers in alternativ:
         try:
             r = requests.get(url, headers=headers, params=params, timeout=10)
