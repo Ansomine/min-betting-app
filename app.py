@@ -32,7 +32,7 @@ with st.sidebar:
     st.divider()
     st.markdown("### Valj speltyper att visa")
     visa_hornor = st.checkbox("Hornor (Lag & Match)", value=True)
-    visa_kort = st.checkbox("Kort (Gula & Roda)", value=True)
+    visa_kort = st.checkbox("Kort (Min. 1,5 lag / 3,5 match)", value=True)
     visa_spelare = st.checkbox("Spelare (Mal & Skott)", value=True)
     visa_mal = st.checkbox("Mal & BLGM", value=True)
     visa_halvtid = st.checkbox("Halvtidstrender", value=True)
@@ -163,7 +163,7 @@ standard_data = pd.DataFrame([
     {"Liga": "Champions League", "Match": "FC Barcelona - Inter", "Lag": "Inter", "Kategori": "Hornor", "Objekt": "Inter", "Spel": "Over 4,5 egna hornor", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.55},
     {"Liga": "Champions League", "Match": "FC Barcelona - Inter", "Lag": "FC Barcelona", "Kategori": "Mal", "Objekt": "FC Barcelona - Inter", "Spel": "Over 2,5 mal i matchen", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.52},
     {"Liga": "Champions League", "Match": "Bayern Munchen - Dortmund", "Lag": "Bayern Munchen", "Kategori": "Spelare", "Objekt": "H. Kane (Bayern)", "Spel": "Over 0,5 skott pa mal", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.30},
-    {"Liga": "Champions League", "Match": "Bayern Munchen - Dortmund", "Lag": "Bayern Munchen", "Kategori": "Kort", "Objekt": "Bayern Munchen", "Spel": "Over 0,5 gula kort (lag)", "Traffade": 10, "Matcher": 10, "Spelsidans_Odds": 1.25},
+    {"Liga": "Champions League", "Match": "Bayern Munchen - Dortmund", "Lag": "Bayern Munchen", "Kategori": "Kort", "Objekt": "Bayern Munchen - Dortmund", "Spel": "Over 3,5 kort (match totalt)", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.55},
     {"Liga": "Champions League", "Match": "Bayern Munchen - Dortmund", "Lag": "Dortmund", "Kategori": "Hornor", "Objekt": "Dortmund", "Spel": "Over 10,5 hornor (match)", "Traffade": 8, "Matcher": 10, "Spelsidans_Odds": 1.85},
 ])
 
@@ -285,4 +285,3 @@ with flik_spelare:
     visa_sektion(df[df["Kategori"] == "Spelare"], "tab_spelare")
 with flik_mal:
     visa_sektion(df[df["Kategori"].isin(["Mal", "Halvtid"])], "tab_mal")
-
