@@ -110,9 +110,21 @@ def hamta_basta_odds_for_match(api_key, fixture_id):
     odds_map = {}
     if not res or not res.get("response"):
         return odds_map
+    
+    # Godkanda bolag med svensk licens (eller motsvarande bolag i API-flodet)
+    svenska_bolag = (
+        "bet365", "unibet", "betsson", "william hill", "bwin", 
+        "nordicbet", "leovegas", "expekt", "comeon", "snabbare", 
+        "hajper", "casumo", "mr green", "888sport", "betfair"
+    )
+    
     for item in res["response"]:
         for bm in item.get("bookmakers", []):
             bolag = bm["name"]
+            # Hoppa over bolag som inte finns pa var godkanda lista
+            if not any(s in bolag.lower() for s in svenska_bolag):
+                continue
+                
             for bet in bm.get("bets", []):
                 b_name = bet["name"]
                 for val in bet.get("values", []):
@@ -133,6 +145,7 @@ def hamta_basta_odds_for_match(api_key, fixture_id):
                         if nyckel not in odds_map or pris > odds_map[nyckel][0]:
                             odds_map[nyckel] = (pris, bolag)
     return odds_map
+
 
 @st.cache_data(ttl=3600)
 def djupanalysera_matcher(api_key, valda_match_list, ink_lag, ink_spelare):
