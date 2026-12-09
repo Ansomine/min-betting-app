@@ -67,7 +67,7 @@ def anropa_api(endpoint, params, api_key):
 def hamta_kommande_matcher(api_key, liga_id):
     idag = datetime.now().strftime("%Y-%m-%d")
     om_7_dagar = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
-        for sasong in (2026, 2024):
+    for sasong in (2026, 2024):
         res = anropa_api("fixtures", {"league": liga_id, "season": sasong, "from": idag, "to": om_7_dagar}, api_key)
         if res and res.get("response"):
             matcher = {}
