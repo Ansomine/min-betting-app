@@ -48,39 +48,55 @@ with st.sidebar:
 LIGA_ID = {"Premier League": 39, "Champions League": 2}
 
 # ==========================================
-# 3. STATISTIKMOTOR (HÖRNOR, KORT & SPELARSKOTT)
+# 3. HJÄLPFUNKTION FÖR API (MED SKYDD MOT FEL)
 # ==========================================
+def anropa_api(endpoint, params, api_key):
+    # Testar först direkt-API och vid behov RapidAPI
+    alternativ = [
+        (f"https://api-sports.io{endpoint}", {"x-apisports-key": api_key}),
+        (f"https://rapidapi.com{endpoint}", {
+            "x-rapidapi-key": api_key,
+            "x-rapidapi-host": "https://rapidapi.com"
+        })
+    ]
+    for url, headers in alternativ:
+        try:
+            r = requests.get(url, headers=headers, params=params, timeout=8)
+            if r.status_code == 200:
+                data = r.json()
+                if not data.get("errors"):
+                    return data
+        except Exception:
+            continue
+    return None
+
 @st.cache_data(ttl=3600)
 def hamta_kommande_matcher(api_key, liga_id):
-    headers = {"x-apisports-key": api_key}
     idag = datetime.now().strftime("%Y-%m-%d")
     om_7_dagar = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
-    url = f"https://api-sports.io{liga_id}&season=2026&from={idag}&to={om_7_dagar}"
-    res = requests.get(url, headers=headers).json()
+    res = anropa_api("fixtures", {"league": liga_id, "season": 2026, "from": idag, "to": om_7_dagar}, api_key)
     matcher = {}
-    for m in res.get("response", []):
-        namn = f"{m['teams']['home']['name']} - {m['teams']['away']['name']} ({m['fixture']['date'][:10]})"
-        matcher[namn] = {
-            "home_id": m["teams"]["home"]["id"],
-            "home_name": m["teams"]["home"]["name"],
-            "away_id": m["teams"]["away"]["id"],
-            "away_name": m["teams"]["away"]["name"],
-            "datum": m["fixture"]["date"][:10]
-        }
+    if res:
+        for m in res.get("response", []):
+            namn = f"{m['teams']['home']['name']} - {m['teams']['away']['name']} ({m['fixture']['date'][:10]})"
+            matcher[namn] = {
+                "home_id": m["teams"]["home"]["id"],
+                "home_name": m["teams"]["home"]["name"],
+                "away_id": m["teams"]["away"]["id"],
+                "away_name": m["teams"]["away"]["name"],
+                "datum": m["fixture"]["date"][:10]
+            }
     return matcher
 
 @st.cache_data(ttl=3600)
 def djupanalysera_match(api_key, match_info):
-    headers = {"x-apisports-key": api_key}
     rader = []
-    
-    # Analyserar både hemmalag och bortalag (senaste 5 matcherna = ca 12 anrop totalt)
     for sida in ["home", "away"]:
         lag_id = match_info[f"{sida}_id"]
         lag_namn = match_info[f"{sida}_name"]
         
-        url_last = f"https://api-sports.io{lag_id}&last=5&status=FT"
-        senaste = requests.get(url_last, headers=headers).json().get("response", [])
+        last_res = anropa_api("fixtures", {"team": lag_id, "last": 5, "status": "FT"}, api_key)
+        senaste = last_res.get("response", []) if last_res else []
         
         hornor_lista = []
         kort_lista = []
@@ -88,20 +104,22 @@ def djupanalysera_match(api_key, match_info):
         
         for m in senaste:
             f_id = m["fixture"]["id"]
-            stats_res = requests.get(f"https://api-sports.io{f_id}&team={lag_id}", headers=headers).json()
-            for item in stats_res.get("response", []):
-                stats_dict = {s["type"]: (s["value"] or 0) for s in item.get("statistics", [])}
-                hornor_lista.append(int(stats_dict.get("Corner Kicks", 0)))
-                kort_lista.append(int(stats_dict.get("Yellow Cards", 0)))
+            stats_res = anropa_api("fixtures/statistics", {"fixture": f_id, "team": lag_id}, api_key)
+            if stats_res:
+                for item in stats_res.get("response", []):
+                    stats_dict = {s["type"]: (s["value"] or 0) for s in item.get("statistics", [])}
+                    hornor_lista.append(int(stats_dict.get("Corner Kicks", 0)))
+                    kort_lista.append(int(stats_dict.get("Yellow Cards", 0)))
             
-            p_res = requests.get(f"https://api-sports.io{f_id}&team={lag_id}", headers=headers).json()
-            for item in p_res.get("response", []):
-                for p in item.get("players", []):
-                    p_namn = p["player"]["name"]
-                    skott_pa_mal = p["statistics"][0]["shots"]["on"] or 0
-                    if p_namn not in spelare_skott:
-                        spelare_skott[p_namn] = []
-                    spelare_skott[p_namn].append(int(skott_pa_mal))
+            p_res = anropa_api("fixtures/players", {"fixture": f_id, "team": lag_id}, api_key)
+            if p_res:
+                for item in p_res.get("response", []):
+                    for p in item.get("players", []):
+                        p_namn = p["player"]["name"]
+                        skott_pa_mal = p["statistics"][0]["shots"]["on"] or 0
+                        if p_namn not in spelare_skott:
+                            spelare_skott[p_namn] = []
+                        spelare_skott[p_namn].append(int(skott_pa_mal))
         
         antal = len(hornor_lista)
         if antal > 0:
@@ -137,19 +155,20 @@ def djupanalysera_match(api_key, match_info):
 # ==========================================
 st.title(f"📊 {liga_val} – Statistik & Brytpunktsodds")
 
-if af_key:
-    matcher = hamta_kommande_matcher(af_key, LIGA_ID[liga_val])
-    if matcher:
-        vald_match = st.selectbox("Välj en match att djupanalysera (drar ca 12 av dina 100 gratis-anrop):", list(matcher.keys()))
-        if st.button("🔍 Hämta färsk statistik för denna match", type="primary"):
-            with st.spinner("Hämtar hörnor, kort och spelarskott..."):
-                df = djupanalysera_match(af_key, matcher[vald_match])
+matcher = hamta_kommande_matcher(af_key, LIGA_ID[liga_val])
+if matcher:
+    vald_match = st.selectbox("Välj en match att djupanalysera (drar ca 12 av dina 100 gratis-anrop):", list(matcher.keys()))
+    if st.button("🔍 Hämta färsk statistik för denna match", type="primary"):
+        with st.spinner("Hämtar hörnor, kort och spelarskott..."):
+            df = djupanalysera_match(af_key, matcher[vald_match])
+            if not df.empty:
                 st.session_state["aktuell_df"] = df
-    else:
-        st.warning("Inga matcher hittades de kommande 7 dagarna i denna liga.")
+            else:
+                st.warning("Kunde inte hämta detaljerad matchstatistik just nu.")
+else:
+    st.info("ℹ️ Visar helgens förladdade statistik nedan. (Live-kopplingen mot matchschemat kunde inte nås just nu eller har inga matcher inlagda ännu).")
 
 if "aktuell_df" not in st.session_state:
-    st.info("💡 **Redo att köra!** Välj en match i listan ovan och klicka på den blå knappen för att hämta färsk statistik, eller testa att ändra oddsen på helgens förladdade spel nedan:")
     st.session_state["aktuell_df"] = pd.DataFrame([
         {"Objekt": "E. Haaland (Man City)", "Speltyp": "Gör mål i matchen", "Traffade": 18, "Matcher": 27, "Ditt_Odds": 1.72},
         {"Objekt": "Liverpool", "Speltyp": "Över 5,5 egna hörnor", "Traffade": 4, "Matcher": 5, "Ditt_Odds": 1.55},
@@ -157,6 +176,7 @@ if "aktuell_df" not in st.session_state:
         {"Objekt": "Arsenal", "Speltyp": "Under 8,5 hörnor (match)", "Traffade": 4, "Matcher": 5, "Ditt_Odds": 1.62},
         {"Objekt": "M. Tavernier (Bournemouth)", "Speltyp": "Över 0,5 skott på mål", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.50},
         {"Objekt": "Tottenham", "Speltyp": "Över 4,5 egna hörnor", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.42},
+        {"Objekt": "Hull City", "Speltyp": "Över 1,5 gula kort (lag)", "Traffade": 8, "Matcher": 10, "Ditt_Odds": 1.45},
     ])
 
 df = st.session_state["aktuell_df"].copy()
